@@ -417,6 +417,7 @@ function itConfirm(it,how){it.conf={m:it.medidas||'',t:it.material||'',f:today()
 function nEstim(p){return (p.items||[]).filter(i=>(i.sku||i.nombre)&&!itOk(i)).length}
 function histMatch(sku,med,mat){const s=S.skus.find(x=>x.sku===sku);if(!s)return null;const H=(s.historial||[]).filter(h=>num(h.costoUSD)>0&&h.medidas&&nrm(h.medidas)===nrm(med));if(!H.length)return null;return H.filter(h=>nrm(h.material)===nrm(mat)).slice(-1)[0]||H.slice(-1)[0]}
 function planPcts(p){const pl=(p.plan&&p.plan.length)?p.plan:defPlan();return pl.map(x=>num(x.pct)/100)}
+function ivaP(p){return p&&p.ivaPct!=null&&String(p.ivaPct).trim()!==''?num(p.ivaPct):num(S.cfg.ivaPct)}
 function calc(p){
   const tc=num(p.tc)||num(S.cfg.tc);
   const items=p.items||[];
@@ -438,7 +439,7 @@ function calc(p){
   const r0=num(S.cfg.redondeo);let sugerido=(1-m-c)>0?costo/(1-m-c):NaN;if(r0>0&&isFinite(sugerido))sugerido=Math.ceil(sugerido/r0)*r0;
   const precio=num(p.precioManual)>0?num(p.precioManual):sugerido;
   const comision=precio*c, utilidad=precio-costo-comision, margenReal=precio>0?utilidad/precio:NaN;
-  const iva=p.iva===false?0:precio*num(S.cfg.ivaPct)/100, total=precio+iva;
+  const iva=p.iva===false?0:precio*ivaP(p)/100, total=precio+iva;
   const cobrado=sum(p.cobros,'monto'), logPag=sum(p.pagosLog,'mxn'), comPag=sum(p.pagosCom,'mxn');
   const conf=isConfirmed(p)||cobrado>0||provPagUSD>0;
   const pl=p.pagosLog||[];const conOf=x=>x.concepto||'flete';
@@ -960,11 +961,12 @@ function drawP(){
     <label class="f">Precio de venta sin IVA ${CUR()}<input data-f="precioManual" data-money="1" value="${esc(toD(d.precioManual))}" inputmode="decimal" placeholder="Usa el sugerido"></label>
     <label class="f">Aduana e impuestos ${CUR()}<input data-f="aduanaMXN" data-money="1" value="${esc(toD(d.aduanaMXN))}" inputmode="decimal"></label>
     <label class="f">Entrega e instalación ${CUR()}<input data-f="entregaMXN" data-money="1" value="${esc(toD(d.entregaMXN))}" inputmode="decimal"></label>
-    <label class="f">IVA<select data-f="iva"><option value="1" ${d.iva!==false?'selected':''}>Cobrar IVA ${num(S.cfg.ivaPct)}%</option><option value="0" ${d.iva===false?'selected':''}>Sin IVA</option></select></label></div>
+    <label class="f">IVA<select data-f="iva"><option value="1" ${d.iva!==false?'selected':''}>Cobrar ${ivaP(d)===num(S.cfg.ivaPct)?'IVA':'impuesto'} ${ivaP(d)}%</option><option value="0" ${d.iva===false?'selected':''}>Sin IVA</option></select></label></div>
     <details class="more" ${M.more2?'open':''} data-more="2"><summary>Avanzado: flete, tipo de cambio, comisión, otros</summary><div class="grid g2">
     <label class="f">Flete estimado USD/CBM<input data-f="fleteCBMusd" value="${esc(d.fleteCBMusd)}" inputmode="decimal"></label>
     <label class="f">Flete real USD/CBM (del embarque)<input data-f="fleteRealUSD" value="${esc(d.fleteRealUSD||'')}" inputmode="decimal" placeholder="Vacío = usa el estimado"></label>
     <label class="f">Tipo de cambio<input data-f="tc" value="${esc(d.tc)}" inputmode="decimal"></label>
+    <label class="f">Impuesto % de este proyecto<input data-f="ivaPct" value="${esc(d.ivaPct==null?'':d.ivaPct)}" inputmode="decimal" placeholder="${num(S.cfg.ivaPct)} (el general)"></label>
     <label class="f">Comisión de venta %<input data-f="comisionPct" value="${esc(d.comisionPct)}" inputmode="decimal"></label>
     <label class="f">Otros costos ${CUR()}<input data-f="otrosMXN" data-money="1" value="${esc(toD(d.otrosMXN))}" inputmode="decimal"></label></div></details></div>
     <div class="panel"><h2>Resultado</h2><div class="calc" id="calc">${calcHtml(c)}</div></div></div>
@@ -1073,7 +1075,7 @@ function quoteHtml(d,abs){const {c,lines}=quoteParts(d);const cf=S.cfg;const cb=
   <table style="width:100%;border-collapse:collapse;margin:16px 0"><thead><tr><th style="${th}"></th><th style="${th}">Pieza</th><th style="${th}">Medidas cm</th><th style="${th}">Material / acabado</th><th style="${th};text-align:right">Cant</th><th style="${th};text-align:right">P. unitario</th><th style="${th};text-align:right">Importe</th></tr></thead><tbody>
   ${lines.map(l=>`<tr><td style="${td};width:64px">${l.s&&l.s.foto?`<img src="${esc(src(l.s.foto))}" alt="" style="width:60px;height:46px;object-fit:contain">`:''}</td><td style="${td}"><b>${esc(l.it.nombre||l.it.sku)}</b><div style="font-size:11px;color:#6E675C">${esc(l.it.sku||'')}</div></td><td style="${td}">${esc(l.it.medidas||'')}</td><td style="${td}">${esc(l.it.material||'')}</td><td style="${td};text-align:right">${esc(l.it.cant)}</td><td style="${td};text-align:right">${mx(l.pu)}</td><td style="${td};text-align:right">${mx(l.imp)}</td></tr>`).join('')}
   </tbody></table>
-  <table style="margin-left:auto;min-width:280px;border-collapse:collapse"><tr><td style="padding:4px 6px;color:#6E675C;font-size:11px" colspan="2">Montos en ${isUSD()?'dólares estadounidenses (USD)':'pesos mexicanos (MXN)'}</td></tr><tr><td style="padding:4px 6px">Subtotal (incluye flete, entrega e instalación)</td><td style="text-align:right;padding:4px 6px">${mx(c.precio)}</td></tr>${c.iva?`<tr><td style="padding:4px 6px">IVA ${num(cf.ivaPct)}%</td><td style="text-align:right;padding:4px 6px">${mx(c.iva)}</td></tr>`:''}<tr><td style="padding:6px;border-top:1px solid #2C2C2A"><b>Total</b></td><td style="text-align:right;padding:6px;border-top:1px solid #2C2C2A"><b>${mx(c.total)}</b></td></tr></table>
+  <table style="margin-left:auto;min-width:280px;border-collapse:collapse"><tr><td style="padding:4px 6px;color:#6E675C;font-size:11px" colspan="2">Montos en ${isUSD()?'dólares estadounidenses (USD)':'pesos mexicanos (MXN)'}</td></tr><tr><td style="padding:4px 6px">Subtotal (incluye flete, entrega e instalación)</td><td style="text-align:right;padding:4px 6px">${mx(c.precio)}</td></tr>${c.iva?`<tr><td style="padding:4px 6px">${ivaP(d)===num(cf.ivaPct)?'IVA':'Impuesto'} ${ivaP(d)}%</td><td style="text-align:right;padding:4px 6px">${mx(c.iva)}</td></tr>`:''}<tr><td style="padding:6px;border-top:1px solid #2C2C2A"><b>Total</b></td><td style="text-align:right;padding:6px;border-top:1px solid #2C2C2A"><b>${mx(c.total)}</b></td></tr></table>
   <div style="margin-top:18px"><div style="font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:#C97C5D;margin-bottom:6px">Forma de pago</div><table style="border-collapse:collapse;min-width:280px">${cb.rows.map(r=>`<tr><td style="padding:3px 6px">${esc(r.concepto)} (${num(r.pct)}%)${r.fecha?' · '+fdate(r.fecha):''}</td><td style="text-align:right;padding:3px 6px">${mx(r.monto)}</td></tr>`).join('')}</table></div>
   <p style="color:#6E675C;font-size:12px;margin-top:18px">Tiempo de entrega: ${esc(cf.tiempoEntrega||'')}. ${esc(cf.condiciones||'')}</p>`}
 async function inlineImgs(html){const urls=[...new Set([...html.matchAll(/src="(?!data:)([^"]+)"/g)].map(m=>m[1]))];const map={};
