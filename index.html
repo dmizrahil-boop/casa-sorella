@@ -232,9 +232,9 @@ pre.rfq{white-space:pre-wrap;font-family:var(--mono);font-size:12px;background:v
 <div id="modal"></div>
 <div id="toast" class="toast" hidden></div>
 
-<script src="config.js?v=14" charset="utf-8"></script>
+<script src="config.js?v=15" charset="utf-8"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="adapter.js?v=14" charset="utf-8"></script>
+<script src="adapter.js?v=15" charset="utf-8"></script>
 <script>
 /* ================= catálogos fijos ================= */
 const STAGES=[
@@ -437,9 +437,9 @@ function calc(p){
   const costo=fabMXN+logMXN+otrosMXN+envioMXN;
   const m=num(p.margenPct)/100, c=num(p.comisionPct)/100;
   const r0=num(S.cfg.redondeo);let sugerido=(1-m-c)>0?costo/(1-m-c):NaN;if(r0>0&&isFinite(sugerido))sugerido=Math.ceil(sugerido/r0)*r0;
-  const precio=num(p.precioManual)>0?num(p.precioManual):sugerido;
+  const precioLista=num(p.precioManual)>0?num(p.precioManual):sugerido;const descPct=Math.min(100,Math.max(0,num(p.descuentoPct)));const descuento=precioLista*descPct/100;const precio=precioLista-descuento;
   const comision=precio*c, utilidad=precio-costo-comision, margenReal=precio>0?utilidad/precio:NaN;
-  const iva=p.iva===false?0:precio*ivaP(p)/100, total=precio+iva;
+  const iva=p.iva===false?0:precio*num(S.cfg.ivaPct)/100, total=precio+iva;
   const cobrado=sum(p.cobros,'monto'), logPag=sum(p.pagosLog,'mxn'), comPag=sum(p.pagosCom,'mxn');
   const conf=isConfirmed(p)||cobrado>0||provPagUSD>0;
   const pl=p.pagosLog||[];const conOf=x=>x.concepto||'flete';
@@ -447,7 +447,7 @@ function calc(p){
   const cbmPag=pl.filter(x=>conOf(x)==='flete').reduce((a,x)=>a+(num(x.cbm)||(tarifa*tcFlete>0?num(x.mxn)/(tarifa*tcFlete):0)),0);
   const logRows=[{k:'flete',n:'Flete marítimo',base:`${cbm.toFixed(2)} CBM × USD ${tarifa} × ${tcFlete}`,monto:fleteMXN,pag:pagCon('flete')},{k:'aduana',n:'Aduana e impuestos',base:'',monto:aduanaMXN,pag:pagCon('aduana')},{k:'entrega',n:'Entrega e instalación local',base:'',monto:entregaMXN,pag:pagCon('entrega')}];
   const bp=num(S.cfg.brokerAnticipoPct)/100;
-  return {tarifa,tcFlete,tarifaReal,cbmFalta,cbmPag,logRows,tc,fabUSD,cbm,fabMXN,fleteMXN,entregaMXN,aduanaMXN,otrosMXN,envioMXN,envioReal,envioEst:!pagosProv.length,provPagMXN,logMXN,costo,sugerido,precio,comision,utilidad,margenReal,iva,total,cobrado,
+  return {precioLista,descPct,descuento,tarifa,tcFlete,tarifaReal,cbmFalta,cbmPag,logRows,tc,fabUSD,cbm,fabMXN,fleteMXN,entregaMXN,aduanaMXN,otrosMXN,envioMXN,envioReal,envioEst:!pagosProv.length,provPagMXN,logMXN,costo,sugerido,precio,comision,utilidad,margenReal,iva,total,cobrado,
     pctCobrado:total>0?cobrado/total:0,porCobrar:conf?Math.max(0,total-cobrado):0,
     provPagUSD,pctBroker:fabUSD>0?provPagUSD/fabUSD:0,provDebeUSD:conf?Math.max(0,fabUSD-provPagUSD):0,brokerAnt:fabUSD*bp,brokerSaldo:fabUSD*(1-bp),
     logPag,logDebe:conf?Math.max(0,logMXN-logPag):0,comPag,comDebe:conf?Math.max(0,comision-comPag):0,conf};
@@ -471,7 +471,7 @@ function nextStep(d,id){const its=d.items||[];const c=calc(d);const rfq=S.rfqs.f
     case 'entregado':return c.porCobrar>1?{l:'Registrar saldo del cliente',a:'pCobro'}:{l:'Pagar pendientes para liquidar',a:'tab',x:'dinero'};
   }return null}
 function autoAdvance(d){const c=calc(d);const moved=[];const go=k=>{moveStage(d,k);moved.push(SN[k])};
-  if(SI[d.etapa]<SI.confirmado&&(c.cobrado>0||c.provPagUSD>0)){if(!num(d.precioManual)&&c.precio>0)d.precioManual=Math.round(c.precio);(d.cotizaciones||[]).forEach((q,i,a)=>{if(i===a.length-1&&q.estado!=='aceptada')q.estado='aceptada'});go('confirmado')}
+  if(SI[d.etapa]<SI.confirmado&&(c.cobrado>0||c.provPagUSD>0)){if(!num(d.precioManual)&&c.precioLista>0)d.precioManual=Math.round(c.precioLista);(d.cotizaciones||[]).forEach((q,i,a)=>{if(i===a.length-1&&q.estado!=='aceptada')q.estado='aceptada'});go('confirmado')}
   if(d.etapa==='confirmado'&&c.total>0&&c.cobrado>=c.total*planPcts(d)[0]-1)go('orden');
   if(d.etapa==='orden'&&c.fabUSD>0&&c.provPagUSD>=c.brokerAnt-0.5)go('produccion');
   if(d.etapa==='produccion'&&c.fabUSD>0&&c.provPagUSD>=c.fabUSD-0.5)go('listo');
@@ -959,14 +959,14 @@ function drawP(){
   <div class="grid g2" id="sec-precio" ${pt('piezas')}><div class="panel"><h2>Costos y margen</h2><div class="grid g2">
     <label class="f">Margen deseado %<input data-f="margenPct" value="${esc(d.margenPct)}" inputmode="decimal"></label>
     <label class="f">Precio de venta sin IVA ${CUR()}<input data-f="precioManual" data-money="1" value="${esc(toD(d.precioManual))}" inputmode="decimal" placeholder="Usa el sugerido"></label>
+    <label class="f">Descuento %<input data-f="descuentoPct" value="${esc(d.descuentoPct==null?'':d.descuentoPct)}" inputmode="decimal" placeholder="0"></label>
     <label class="f">Aduana e impuestos ${CUR()}<input data-f="aduanaMXN" data-money="1" value="${esc(toD(d.aduanaMXN))}" inputmode="decimal"></label>
     <label class="f">Entrega e instalación ${CUR()}<input data-f="entregaMXN" data-money="1" value="${esc(toD(d.entregaMXN))}" inputmode="decimal"></label>
-    <label class="f">IVA<select data-f="iva"><option value="1" ${d.iva!==false?'selected':''}>Cobrar ${ivaP(d)===num(S.cfg.ivaPct)?'IVA':'impuesto'} ${ivaP(d)}%</option><option value="0" ${d.iva===false?'selected':''}>Sin IVA</option></select></label></div>
+    <label class="f">IVA<select data-f="iva"><option value="1" ${d.iva!==false?'selected':''}>Cobrar IVA ${num(S.cfg.ivaPct)}%</option><option value="0" ${d.iva===false?'selected':''}>Sin IVA</option></select></label></div>
     <details class="more" ${M.more2?'open':''} data-more="2"><summary>Avanzado: flete, tipo de cambio, comisión, otros</summary><div class="grid g2">
     <label class="f">Flete estimado USD/CBM<input data-f="fleteCBMusd" value="${esc(d.fleteCBMusd)}" inputmode="decimal"></label>
     <label class="f">Flete real USD/CBM (del embarque)<input data-f="fleteRealUSD" value="${esc(d.fleteRealUSD||'')}" inputmode="decimal" placeholder="Vacío = usa el estimado"></label>
     <label class="f">Tipo de cambio<input data-f="tc" value="${esc(d.tc)}" inputmode="decimal"></label>
-    <label class="f">Impuesto % de este proyecto<input data-f="ivaPct" value="${esc(d.ivaPct==null?'':d.ivaPct)}" inputmode="decimal" placeholder="${num(S.cfg.ivaPct)} (el general)"></label>
     <label class="f">Comisión de venta %<input data-f="comisionPct" value="${esc(d.comisionPct)}" inputmode="decimal"></label>
     <label class="f">Otros costos ${CUR()}<input data-f="otrosMXN" data-money="1" value="${esc(toD(d.otrosMXN))}" inputmode="decimal"></label></div></details></div>
     <div class="panel"><h2>Resultado</h2><div class="calc" id="calc">${calcHtml(c)}</div></div></div>
@@ -1003,7 +1003,7 @@ async function uploadDocs(files){const tipo=$('#doc-t').value;const nota=$('#doc
   for(const f of files){toast(`Subiendo ${f.name}…`);try{const r=await assets.upload(f);d.docs=(d.docs||[]).concat([{id:rid(),tipo,nombre:f.name,url:r.url,assetId:r.id,contentType:r.contentType||f.type,size:r.sizeBytes,fecha:nowIso(),por:UI.yo||'',nota}]);n++}catch(err){toast(err.code==='too_large'?`${f.name} pesa más de 20 MB.`:err.code==='unsupported_type'?`${f.name}: tipo de archivo no permitido.`:(err.message||'No se pudo subir'))}}
   if(!n)return;
   let msg=`${n} archivo${n>1?'s':''} guardado${n>1?'s':''}`;
-  if(['firmada','aceptacion'].includes(tipo)&&SI[d.etapa]<SI.confirmado){const c=calc(d);if(!num(d.precioManual)&&c.precio>0)d.precioManual=Math.round(c.precio);const q=(d.cotizaciones||[]);if(q.length)q[q.length-1].estado='aceptada';moveStage(d,'confirmado');msg+=' · proyecto confirmado'}
+  if(['firmada','aceptacion'].includes(tipo)&&SI[d.etapa]<SI.confirmado){const c=calc(d);if(!num(d.precioManual)&&c.precioLista>0)d.precioManual=Math.round(c.precioLista);const q=(d.cotizaciones||[]);if(q.length)q[q.length-1].estado='aceptada';moveStage(d,'confirmado');msg+=' · proyecto confirmado'}
   if(tipo==='firmada'||tipo==='aceptacion'){d.bitacora=(d.bitacora||[]).concat([{fecha:nowIso(),texto:`Evidencia de aceptación subida: ${optLabel(DOC_T,tipo)}`,por:UI.yo||''}])}
   M.ptab='docs';M.dirty=true;await saveP();toast(msg)}
 function calcHtml(c){const ne=M&&M.kind==='p'?nEstim(M.d):0;return `${ne?`<span style="grid-column:1/-1;color:var(--warn,#a06a1a);font-size:12px">Precio provisional: ${ne} pieza${ne>1?'s':''} con costo estimado</span>`:''}
@@ -1015,6 +1015,7 @@ function calcHtml(c){const ne=M&&M.kind==='p'?nEstim(M.d):0;return `${ne?`<span 
   <span>Otros</span><span class="n">${mx(c.otrosMXN)}</span>
   <span class="big">Costo total</span><span class="n big">${mx(c.costo)}</span><div class="hr"></div>
   <span>Precio sugerido sin IVA</span><span class="n">${mx(c.sugerido)}</span>
+  ${c.descuento>0.004?`<span>Precio de lista sin IVA</span><span class="n">${mx(c.precioLista)}</span><span>Descuento ${+c.descPct.toFixed(4)}%</span><span class="n">−${mx(c.descuento)}</span>`:''}
   <span class="big">Precio de venta sin IVA</span><span class="n big">${mx(c.precio)}</span>
   <span>Comisión de venta</span><span class="n">−${mx(c.comision)}</span>
   <span class="big">Utilidad</span><span class="n big" style="color:${c.utilidad<0?'var(--bad)':'var(--ok)'}">${mx(c.utilidad)} · ${pct(c.margenReal)}</span><div class="hr"></div>
@@ -1023,7 +1024,7 @@ function calcHtml(c){const ne=M&&M.kind==='p'?nEstim(M.d):0;return `${ne?`<span 
 function setPath(o,path,v){const ks=path.split('.');let x=o;for(let i=0;i<ks.length-1;i++){x[ks[i]]=x[ks[i]]||{};x=x[ks[i]]}x[ks[ks.length-1]]=v}
 function markDirty(){M.dirty=true;const el=$('#dirty');if(el)el.textContent='Cambios sin guardar'}
 async function saveP(){const d=M.d;if(!d.nombre&&!d.cliente){toast('Ponle nombre al proyecto o al cliente.');return}
-  if(isConfirmed(d)&&!num(d.precioManual)){const pr=calc(d).precio;if(pr>0)d.precioManual=Math.round(pr)}
+  if(isConfirmed(d)&&!num(d.precioManual)){const pr=calc(d).precioLista;if(pr>0)d.precioManual=Math.round(pr)}
   const mv=autoAdvance(d);const id=M.id||newId('proyectos');const ok=await save('proyectos',id,d);if(ok){M.id=id;M.dirty=false;toast(mv.length?'Guardado · pasó a '+mv.join(' → '):'Proyecto guardado');drawP()}}
 function moveStage(d,k){if(d.etapa===k)return;d.etapa=k;d.etapaDesde=nowIso();d.historial=(d.historial||[]).concat([{etapa:k,fecha:nowIso()}])}
 function setStage(k){moveStage(M.d,k);markDirty();drawP()}
@@ -1065,7 +1066,7 @@ async function saveSeg(){const t=$('#sg-t').value.trim();if(!t){toast('Escribe q
   if(await save('proyectos',M.pid,d)){toast('Contacto registrado');closeM(true)}}
 
 /* ================= cotización al cliente ================= */
-function quoteParts(d){const c=calc(d);const lines=(d.items||[]).map(it=>{const sh=c.fabUSD>0?num(it.cant)*num(it.costoUSD)/c.fabUSD:1/Math.max(1,d.items.length);const imp=c.precio*sh;return {it,imp,pu:num(it.cant)?imp/num(it.cant):imp,s:S.skus.find(x=>x.sku===it.sku)}});return {c,lines}}
+function quoteParts(d){const c=calc(d);const lines=(d.items||[]).map(it=>{const sh=c.fabUSD>0?num(it.cant)*num(it.costoUSD)/c.fabUSD:1/Math.max(1,d.items.length);const imp=c.precioLista*sh;return {it,imp,pu:num(it.cant)?imp/num(it.cant):imp,s:S.skus.find(x=>x.sku===it.sku)}});return {c,lines}}
 function quoteHtml(d,abs){const {c,lines}=quoteParts(d);const cf=S.cfg;const cb=cobranza(d,c);const lc=lastCot(d);const vig=addDays(today(),num(cf.vigenciaDias)||15);
   const th='text-align:left;border-bottom:1px solid #D9CBB4;padding:8px 6px;font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:#7E6A50;font-weight:600';const td='padding:8px 6px;border-bottom:1px solid #ECE4D6;vertical-align:middle';
   const src=u=>u||'';
@@ -1075,13 +1076,13 @@ function quoteHtml(d,abs){const {c,lines}=quoteParts(d);const cf=S.cfg;const cb=
   <table style="width:100%;border-collapse:collapse;margin:16px 0"><thead><tr><th style="${th}"></th><th style="${th}">Pieza</th><th style="${th}">Medidas cm</th><th style="${th}">Material / acabado</th><th style="${th};text-align:right">Cant</th><th style="${th};text-align:right">P. unitario</th><th style="${th};text-align:right">Importe</th></tr></thead><tbody>
   ${lines.map(l=>`<tr><td style="${td};width:64px">${l.s&&l.s.foto?`<img src="${esc(src(l.s.foto))}" alt="" style="width:60px;height:46px;object-fit:contain">`:''}</td><td style="${td}"><b>${esc(l.it.nombre||l.it.sku)}</b><div style="font-size:11px;color:#6E675C">${esc(l.it.sku||'')}</div></td><td style="${td}">${esc(l.it.medidas||'')}</td><td style="${td}">${esc(l.it.material||'')}</td><td style="${td};text-align:right">${esc(l.it.cant)}</td><td style="${td};text-align:right">${mx(l.pu)}</td><td style="${td};text-align:right">${mx(l.imp)}</td></tr>`).join('')}
   </tbody></table>
-  <table style="margin-left:auto;min-width:280px;border-collapse:collapse"><tr><td style="padding:4px 6px;color:#6E675C;font-size:11px" colspan="2">Montos en ${isUSD()?'dólares estadounidenses (USD)':'pesos mexicanos (MXN)'}</td></tr><tr><td style="padding:4px 6px">Subtotal (incluye flete, entrega e instalación)</td><td style="text-align:right;padding:4px 6px">${mx(c.precio)}</td></tr>${c.iva?`<tr><td style="padding:4px 6px">${ivaP(d)===num(cf.ivaPct)?'IVA':'Impuesto'} ${ivaP(d)}%</td><td style="text-align:right;padding:4px 6px">${mx(c.iva)}</td></tr>`:''}<tr><td style="padding:6px;border-top:1px solid #2C2C2A"><b>Total</b></td><td style="text-align:right;padding:6px;border-top:1px solid #2C2C2A"><b>${mx(c.total)}</b></td></tr></table>
+  <table style="margin-left:auto;min-width:280px;border-collapse:collapse"><tr><td style="padding:4px 6px;color:#6E675C;font-size:11px" colspan="2">Montos en ${isUSD()?'dólares estadounidenses (USD)':'pesos mexicanos (MXN)'}</td></tr><tr><td style="padding:4px 6px">Subtotal (incluye flete, entrega e instalación)</td><td style="text-align:right;padding:4px 6px">${mx(c.precioLista)}</td></tr>${c.descuento>0.004?`<tr><td style="padding:4px 6px">Descuento ${+c.descPct.toFixed(2)}%</td><td style="text-align:right;padding:4px 6px">−${mx(c.descuento)}</td></tr><tr><td style="padding:4px 6px">Subtotal con descuento</td><td style="text-align:right;padding:4px 6px">${mx(c.precio)}</td></tr>`:''}${c.iva?`<tr><td style="padding:4px 6px">IVA ${num(cf.ivaPct)}%</td><td style="text-align:right;padding:4px 6px">${mx(c.iva)}</td></tr>`:''}<tr><td style="padding:6px;border-top:1px solid #2C2C2A"><b>Total</b></td><td style="text-align:right;padding:6px;border-top:1px solid #2C2C2A"><b>${mx(c.total)}</b></td></tr></table>
   <div style="margin-top:18px"><div style="font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:#C97C5D;margin-bottom:6px">Forma de pago</div><table style="border-collapse:collapse;min-width:280px">${cb.rows.map(r=>`<tr><td style="padding:3px 6px">${esc(r.concepto)} (${num(r.pct)}%)${r.fecha?' · '+fdate(r.fecha):''}</td><td style="text-align:right;padding:3px 6px">${mx(r.monto)}</td></tr>`).join('')}</table></div>
   <p style="color:#6E675C;font-size:12px;margin-top:18px">Tiempo de entrega: ${esc(cf.tiempoEntrega||'')}. ${esc(cf.condiciones||'')}</p>`}
 async function inlineImgs(html){const urls=[...new Set([...html.matchAll(/src="(?!data:)([^"]+)"/g)].map(m=>m[1]))];const map={};
   await Promise.all(urls.map(async u=>{try{const res=await fetch(u);if(!res.ok)throw 0;const b=await res.blob();if(!/^image\//.test(b.type))throw 0;map[u]=await new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(fr.result);fr.onerror=()=>r('');fr.readAsDataURL(b)})}catch(e){map[u]=''}}));
   return html.replace(/src="(?!data:)([^"]+)"/g,(m,u)=>{if(map[u])return `src="${map[u]}"`;try{return `src="${new URL(u,location.href).href}"`}catch(e){return 'src=""'}})}
-function quoteText(d){const {c,lines}=quoteParts(d);const cf=S.cfg;const cb=cobranza(d,c);return `${cf.empresa} · Cotización ${d.folio}\n${d.cliente||''} · ${d.nombre||''}\n\n`+lines.map(l=>`• ${l.it.cant} × ${l.it.nombre||l.it.sku}${l.it.medidas?' ('+l.it.medidas+' cm)':''}${l.it.material?' · '+l.it.material:''}: ${mx(l.imp)}`).join('\n')+`\n\nSubtotal: ${mx(c.precio)}${c.iva?`\nIVA: ${mx(c.iva)}`:''}\nTotal: ${mx(c.total)}\n\nForma de pago:\n`+cb.rows.map(r=>`• ${r.concepto} (${num(r.pct)}%): ${mx(r.monto)}`).join('\n')+`\n\nTiempo de entrega: ${cf.tiempoEntrega}\nVigencia: ${num(cf.vigenciaDias)} días`}
+function quoteText(d){const {c,lines}=quoteParts(d);const cf=S.cfg;const cb=cobranza(d,c);return `${cf.empresa} · Cotización ${d.folio}\n${d.cliente||''} · ${d.nombre||''}\n\n`+lines.map(l=>`• ${l.it.cant} × ${l.it.nombre||l.it.sku}${l.it.medidas?' ('+l.it.medidas+' cm)':''}${l.it.material?' · '+l.it.material:''}: ${mx(l.imp)}`).join('\n')+`\n\nSubtotal: ${mx(c.precioLista)}${c.descuento>0.004?`\nDescuento ${+c.descPct.toFixed(2)}%: −${mx(c.descuento)}\nSubtotal con descuento: ${mx(c.precio)}`:''}${c.iva?`\nIVA: ${mx(c.iva)}`:''}\nTotal: ${mx(c.total)}\n\nForma de pago:\n`+cb.rows.map(r=>`• ${r.concepto} (${num(r.pct)}%): ${mx(r.monto)}`).join('\n')+`\n\nTiempo de entrega: ${cf.tiempoEntrega}\nVigencia: ${num(cf.vigenciaDias)} días`}
 function openPicker(){M={kind:'pick',back:M};UI.pk.q='';drawPicker()}
 function drawPicker(){const b=M.back;const q=UI.pk.q.toLowerCase();const cats=[...new Set(S.skus.map(s=>s.categoria).filter(Boolean))].sort();
   const inP=Object.fromEntries((b.d.items||[]).map(i=>[i.sku,num(i.cant)]));
@@ -1250,7 +1251,7 @@ function embProj(e,c){if(!c.cs.length)return '';
   <div class="tools" style="margin-top:8px"><button class="btn" data-act="embPay">Registrar y repartir por CBM</button><span class="small muted">Se registra en cada proyecto según su parte del contenedor.</span></div>`:'<p class="small muted">Guarda el embarque para aplicar costos y registrar pagos.</p>'}`}
 async function embApply(){if(M.dirty){toast('Guarda el embarque primero.');return}const e=M.d;const c=embCalc(e);if(!(c.rate>0)){toast('Falta el flete real o los CBM.');return}
   const extra=num(e.aduanaMXN)+num(e.otrosMXN);
-  for(const x of c.cs){const d=clone(x.p);delete d.id;if(isConfirmed(d)&&!num(d.precioManual)&&x.c.precio>0)d.precioManual=Math.round(x.c.precio);d.fleteRealUSD=Math.round(c.rate*100)/100;d.tcFlete=c.tc;if(extra>0)d.aduanaMXN=Math.round(extra*(c.cbm?x.c.cbm/c.cbm:0));await save('proyectos',x.p.id,d)}
+  for(const x of c.cs){const d=clone(x.p);delete d.id;if(isConfirmed(d)&&!num(d.precioManual)&&x.c.precioLista>0)d.precioManual=Math.round(x.c.precioLista);d.fleteRealUSD=Math.round(c.rate*100)/100;d.tcFlete=c.tc;if(extra>0)d.aduanaMXN=Math.round(extra*(c.cbm?x.c.cbm/c.cbm:0));await save('proyectos',x.p.id,d)}
   toast(`Costo real aplicado a ${c.cs.length} proyecto${c.cs.length>1?'s':''}`);setTimeout(drawG,400)}
 async function embPay(){if(M.dirty){toast('Guarda el embarque primero.');return}const e=M.d;const c=embCalc(e);const monto=num(fromD($('#eb-m').value));const con=$('#eb-c').value;if(!monto){toast('Escribe el monto.');return}const ctaSel=$('#eb-cta')?$('#eb-cta').value:'';if(S.cuentas.length&&!ctaSel){toast('Indica de qué cuenta salió el dinero.');return}rememberCta(ctaSel);if(!(c.cbm>0)){toast('Los proyectos no tienen CBM capturados.');return}
   for(const x of c.cs){const sh=x.c.cbm/c.cbm;const mxn=Math.round(monto*sh*100)/100;const rec={id:rid(),concepto:con,fecha:$('#eb-f').value||today(),mxn,ref:$('#eb-r').value,nota:'Pago '+e.folio,cuentaId:ctaSel,embarqueId:M.id,proveedorId:(con==='aduana'?e.aduanalId:e.forwarderId)||''};
@@ -1441,7 +1442,7 @@ document.addEventListener('input',e=>{const el=e.target;
   if(!M)return;
   if(el.dataset.f){let v=el.dataset.money?fromD(el.value):el.value;if(el.dataset.f==='iva')v=v==='1';setPath(M.d,el.dataset.f,v);markDirty();$('#calc').innerHTML=calcHtml(calc(M.d));return}
   if(el.dataset.ck){M.d.check=M.d.check||{};if(el.checked)M.d.check[el.dataset.ck]=today();else delete M.d.check[el.dataset.ck];markDirty();drawP();return}
-  if(el.dataset.cot){M.d.cotizaciones[+el.dataset.cot].estado=el.value;const v=el.value;if(v==='aceptada'){if(!num(M.d.precioManual))M.d.precioManual=Math.round(calc(M.d).precio);if(SI[M.d.etapa]<SI.confirmado)moveStage(M.d,'confirmado')}if(v==='rechazada'){moveStage(M.d,'perdido')}markDirty();drawP();return}
+  if(el.dataset.cot){M.d.cotizaciones[+el.dataset.cot].estado=el.value;const v=el.value;if(v==='aceptada'){if(!num(M.d.precioManual))M.d.precioManual=Math.round(calc(M.d).precioLista);if(SI[M.d.etapa]<SI.confirmado)moveStage(M.d,'confirmado')}if(v==='rechazada'){moveStage(M.d,'perdido')}markDirty();drawP();return}
   if(el.dataset.pl){const [i,k]=el.dataset.pl.split(':');M.d.plan[+i][k]=k==='pct'?el.value:el.value;markDirty();if(k!=='concepto'&&e.type==='input'&&el.type!=='date')return;return}
   if(el.dataset.it){const [i,k]=el.dataset.it.split(':');const it=M.d.items[+i];it[k]=el.value;if(k==='sku'&&skuToItem(it,el.value)){markDirty();drawP();const n=$(`[data-it="${i}:cant"]`);if(n)n.focus();return}
     if(k==='costoUSD')it.ref='';
